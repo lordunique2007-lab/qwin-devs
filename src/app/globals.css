@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-qwin-bg text-qwin-text antialiased;
+  }
+
+  ::selection {
+    @apply bg-qwin-primary/40;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-qwin-surface border border-qwin-border rounded-2xl;
+  }
+
+  .btn-primary {
+    @apply bg-qwin-primary hover:bg-qwin-primary2 text-white font-medium rounded-xl px-4 py-2.5 transition-colors shadow-glow disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply bg-qwin-surface2 hover:bg-qwin-border text-qwin-text font-medium rounded-xl px-4 py-2.5 transition-colors border border-qwin-border;
+  }
+
+  .input {
+    @apply bg-qwin-surface2 border border-qwin-border rounded-xl px-4 py-2.5 text-qwin-text placeholder:text-qwin-muted focus:outline-none focus:ring-2 focus:ring-qwin-primary/60 w-full;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;
+  }
+
+  .search-row {
+    @apply flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm hover:bg-qwin-surface2;
+  }
+}
