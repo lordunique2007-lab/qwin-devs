@@ -8,6 +8,7 @@ export type FeedPost = {
   id: string;
   content: string;
   imageUrl: string | null;
+  mediaType?: string | null;
   createdAt: string;
   likeCount: number;
   author: {
@@ -44,8 +45,13 @@ export default function PostCard({ post }: { post: FeedPost }) {
   return (
     <article className="card p-4">
       <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-qwin-surface2 font-medium">
-          {post.author.displayName.charAt(0).toUpperCase()}
+        <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-qwin-surface2 font-medium">
+          {post.author.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={post.author.avatarUrl} alt="" className="h-full w-full object-cover" />
+          ) : (
+            post.author.displayName.charAt(0).toUpperCase()
+          )}
         </div>
         <div>
           <Link href={`/profile/${post.author.username}`} className="font-medium hover:underline">
@@ -58,11 +64,15 @@ export default function PostCard({ post }: { post: FeedPost }) {
         </div>
       </div>
 
-      <p className="mt-3 whitespace-pre-wrap text-qwin-text">{post.content}</p>
+      {post.content && <p className="mt-3 whitespace-pre-wrap text-qwin-text">{post.content}</p>}
 
-      {post.imageUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={post.imageUrl} alt="" className="mt-3 max-h-96 w-full rounded-xl object-cover" />
+      {post.imageUrl && post.mediaType === "video" ? (
+        <video src={post.imageUrl} controls className="mt-3 max-h-96 w-full rounded-xl" />
+      ) : (
+        post.imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={post.imageUrl} alt="" className="mt-3 max-h-96 w-full rounded-xl object-cover" />
+        )
       )}
 
       <div className="mt-3 flex items-center gap-4 border-t border-qwin-border pt-3 text-sm">

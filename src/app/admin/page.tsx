@@ -26,6 +26,7 @@ type AdminUser = {
   status: string;
   isVerified: boolean;
   banReason: string | null;
+  bannedUntil: string | null;
 };
 
 type ReportItem = {
@@ -41,12 +42,18 @@ type ReportItem = {
 export default function AdminConsolePage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const [tab, setTab] = useState<"overview" | "users" | "reports" | "audit">("overview");
+  const [tab, setTab] = useState<"overview" | "users" | "reports" | "audit" | "team" | "channels">("overview");
   const [stats, setStats] = useState<Stats | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [query, setQuery] = useState("");
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
+  const [allCommunities, setAllCommunities] = useState<any[]>([]);
+  const [teamSettings, setTeamSettings] = useState<{ pageTitle: string; subtitle: string } | null>(null);
+  const [teamMembers, setTeamMembers] = useState<any[]>([]);
+  const [newMemberRank, setNewMemberRank] = useState("");
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberLinked, setNewMemberLinked] = useState("");
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const isSuperAdmin = (session?.user as any)?.role === "SUPER_ADMIN";
 
@@ -83,19 +90,110 @@ export default function AdminConsolePage() {
     setLogs(data.logs ?? []);
   }
 
+  async function loadTeam() {
+    const res = await fetch("/api/admin/team");
+    if (!res.ok) return;
+    const data = await res.json();
+    setTeamSettings(data.settings ?? { pageTitle: "Meet the Team", subtitle: "" });
+    setTeamMembers(data.members ?? []);
+  }
+
+  async function loadChannels() {
+    const res = await fetch("/api/admin/communities");
+    if (!res.ok) return;
+    const data = await res.json();
+    setAllCommunities(data.communities ?? []);
+  }
+
   useEffect(() => {
     if (tab === "users") searchUsers();
     if (tab === "reports") loadReports();
     if (tab === "audit") loadAudit();
+    if (tab === "team") loadTeam();
+    if (tab === "channels") loadChannels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
+  async function toggleMandatory(id: string, mandatory: boolean) {
+    const res = await fetch(`/api/admin/communities/${id}/mandatory`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mandatory })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      if (data.enrolledCount > 0) {
+        alert(`Made official — auto-enrolled ${data.enrolledCount} existing accounts.`);
+      }
+      loadChannels();
+    } else {
+      alert(data.error);
+    }
+  }
+
+  async function saveTeamSettings() {
+    if (!teamSettings) return;
+    await fetch("/api/admin/team", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(teamSettings)
+    });
+    loadTeam();
+  }
+
+  async function addTeamMember(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newMemberRank.trim() || !newMemberName.trim()) return;
+    await fetch("/api/admin/team", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        rankLabel: newMemberRank,
+        name: newMemberName,
+        linkedUsername: newMemberLinked || undefined
+      })
+    });
+    setNewMemberRank("");
+    setNewMemberName("");
+    setNewMemberLinked("");
+    loadTeam();
+  }
+
+  async function updateTeamMember(id: string, patch: any) {
+    await fetch(`/api/admin/team/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+    loadTeam();
+  }
+
+  async function deleteTeamMember(id: string) {
+    await fetch(`/api/admin/team/${id}`, { method: "DELETE" });
+    loadTeam();
+  }
+
   async function moderate(userId: string, action: string) {
-    const reason = action === "ban" || action === "freeze" ? prompt("Reason?") ?? "" : "";
+    let reason = "";
+    let bannedUntil: string | undefined;
+
+    if (action === "ban") {
+      reason = prompt("Ban reason?") ?? "";
+      const durationChoice = prompt(
+        "Ban duration in days (leave blank for permanent). Examples: 1, 7, 30"
+      );
+      if (durationChoice && !isNaN(Number(durationChoice)) && Number(durationChoice) > 0) {
+        const until = new Date(Date.now() + Number(durationChoice) * 24 * 60 * 60 * 1000);
+        bannedUntil = until.toISOString();
+      }
+    } else if (action === "freeze") {
+      reason = prompt("Freeze reason?") ?? "";
+    }
+
     const res = await fetch(`/api/admin/users/${userId}/moderate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, reason })
+      body: JSON.stringify({ action, reason, bannedUntil })
     });
     if (res.ok) searchUsers();
     else alert((await res.json()).error);
@@ -146,7 +244,7 @@ export default function AdminConsolePage() {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {(["overview", "users", "reports", "audit"] as const).map((t) => (
+        {(["overview", "users", "reports", "audit", "team", "channels"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -205,6 +303,7 @@ export default function AdminConsolePage() {
                     <p className="text-xs text-qwin-muted">
                       {u.email} · {u.role} · {u.status}
                       {u.banReason && ` — "${u.banReason}"`}
+                      {u.bannedUntil && ` (until ${new Date(u.bannedUntil).toLocaleDateString()})`}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -287,6 +386,99 @@ export default function AdminConsolePage() {
                 {l.reason && ` — "${l.reason}"`} · {new Date(l.createdAt).toLocaleString()}
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {tab === "team" && teamSettings && (
+        <div className="space-y-4">
+          <div className="card p-5">
+            <h2 className="mb-2 font-display font-semibold">Team page settings</h2>
+            <div className="space-y-2">
+              <input
+                className="input"
+                placeholder="Page title"
+                value={teamSettings.pageTitle}
+                onChange={(e) => setTeamSettings({ ...teamSettings, pageTitle: e.target.value })}
+              />
+              <input
+                className="input"
+                placeholder="Subtitle"
+                value={teamSettings.subtitle}
+                onChange={(e) => setTeamSettings({ ...teamSettings, subtitle: e.target.value })}
+              />
+              <button onClick={saveTeamSettings} className="btn-primary text-sm">
+                Save
+              </button>
+            </div>
+          </div>
+
+          <div className="card p-5">
+            <h2 className="mb-2 font-display font-semibold">Roster</h2>
+            <div className="divide-y divide-qwin-border">
+              {teamMembers.map((m) => (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <div className="flex-1">
+                    <input
+                      className="input mb-1 h-8 text-xs"
+                      value={m.rankLabel}
+                      onChange={(e) => setTeamMembers((prev) => prev.map((x) => (x.id === m.id ? { ...x, rankLabel: e.target.value } : x)))}
+                      onBlur={(e) => updateTeamMember(m.id, { rankLabel: e.target.value })}
+                    />
+                    <input
+                      className="input h-8 text-xs"
+                      value={m.name}
+                      onChange={(e) => setTeamMembers((prev) => prev.map((x) => (x.id === m.id ? { ...x, name: e.target.value } : x)))}
+                      onBlur={(e) => updateTeamMember(m.id, { name: e.target.value })}
+                    />
+                  </div>
+                  <button onClick={() => deleteTeamMember(m.id)} className="btn-secondary px-2 py-1 text-xs text-red-400">
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={addTeamMember} className="mt-4 space-y-2 border-t border-qwin-border pt-4">
+              <input required placeholder="Rank / group label (e.g. Abyss Members)" className="input" value={newMemberRank} onChange={(e) => setNewMemberRank(e.target.value)} />
+              <input required placeholder="Display name" className="input" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} />
+              <input placeholder="Linked username (optional — pulls their real badge)" className="input" value={newMemberLinked} onChange={(e) => setNewMemberLinked(e.target.value)} />
+              <button type="submit" className="btn-primary text-sm">
+                Add to roster
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {tab === "channels" && (
+        <div className="card p-5">
+          <h2 className="mb-1 font-display font-semibold">Official Channels</h2>
+          <p className="mb-4 text-sm text-qwin-muted">
+            Marking a group or channel &quot;official&quot; automatically enrolls every existing
+            account and every future signup — members can&apos;t leave it.
+          </p>
+          <div className="divide-y divide-qwin-border">
+            {allCommunities.map((c) => (
+              <div key={c.id} className="flex items-center justify-between py-3 text-sm">
+                <div>
+                  <p className="font-medium">
+                    {c.type === "CHANNEL" ? "📢" : "👥"} {c.name}
+                    {c.mandatory && <span className="badge ml-2 bg-qwin-gold/20 text-qwin-gold">📌 Official</span>}
+                  </p>
+                  <p className="text-xs text-qwin-muted">
+                    @{c.slug} · owner @{c.owner.username} · {c.memberCount} members
+                  </p>
+                </div>
+                <button
+                  onClick={() => toggleMandatory(c.id, !c.mandatory)}
+                  className={c.mandatory ? "btn-secondary px-3 py-1 text-xs" : "btn-primary px-3 py-1 text-xs"}
+                >
+                  {c.mandatory ? "Make optional" : "Make official"}
+                </button>
+              </div>
+            ))}
+            {allCommunities.length === 0 && <p className="py-6 text-center text-qwin-muted">No communities yet.</p>}
           </div>
         </div>
       )}

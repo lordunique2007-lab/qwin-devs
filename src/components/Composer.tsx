@@ -4,11 +4,14 @@ import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import type { FeedPost } from "./PostCard";
+import { uploadFile } from "@/lib/upload-client";
 
 export default function Composer({ onPosted }: { onPosted: (post: FeedPost) => void }) {
   const { data: session } = useSession();
   const router = useRouter();
   const [content, setContent] = useState("");
+  const [pendingMedia, setPendingMedia] = useState<{ url: string; type: "image" | "video" } | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,16 +26,33 @@ export default function Composer({ onPosted }: { onPosted: (post: FeedPost) => v
     );
   }
 
+  async function handleMediaSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const isVideo = file.type.startsWith("video");
+      const uploaded = await uploadFile(file, "chat");
+      setPendingMedia({ url: uploaded.url, type: isVideo ? "video" : "image" });
+    } catch {
+      setError("Media upload failed. Make sure file uploads are configured (BLOB_READ_WRITE_TOKEN).");
+    } finally {
+      setUploading(false);
+      e.target.value = "";
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!content.trim()) return;
+    if (!content.trim() && !pendingMedia) return;
     setSubmitting(true);
     setError(null);
     try {
       const res = await fetch("/api/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content })
+        body: JSON.stringify({ content, imageUrl: pendingMedia?.url, mediaType: pendingMedia?.type })
       });
       const data = await res.json();
       if (!res.ok) {
@@ -41,6 +61,7 @@ export default function Composer({ onPosted }: { onPosted: (post: FeedPost) => v
       }
       onPosted(data.post);
       setContent("");
+      setPendingMedia(null);
     } finally {
       setSubmitting(false);
     }
@@ -56,10 +77,31 @@ export default function Composer({ onPosted }: { onPosted: (post: FeedPost) => v
         placeholder="What are you building today?"
         className="input resize-none"
       />
+
+      {pendingMedia && (
+        <div className="mt-2 flex items-center gap-2">
+          {pendingMedia.type === "image" ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={pendingMedia.url} alt="" className="h-20 w-20 rounded-lg object-cover" />
+          ) : (
+            <video src={pendingMedia.url} className="h-20 w-20 rounded-lg object-cover" />
+          )}
+          <button type="button" onClick={() => setPendingMedia(null)} className="text-xs text-red-400">
+            Remove
+          </button>
+        </div>
+      )}
+
       <div className="mt-2 flex items-center justify-between">
-        <span className="text-xs text-qwin-muted">{content.length}/3000</span>
+        <div className="flex items-center gap-2">
+          <label className="btn-secondary cursor-pointer px-3 py-1.5 text-xs">
+            {uploading ? "Uploading…" : "📎 Photo/Video"}
+            <input type="file" accept="image/*,video/*" className="hidden" onChange={handleMediaSelect} disabled={uploading} />
+          </label>
+          <span className="text-xs text-qwin-muted">{content.length}/3000</span>
+        </div>
         {error && <span className="text-xs text-red-400">{error}</span>}
-        <button type="submit" disabled={submitting || !content.trim()} className="btn-primary text-sm">
+        <button type="submit" disabled={submitting || (!content.trim() && !pendingMedia)} className="btn-primary text-sm">
           {submitting ? "Posting…" : "Post"}
         </button>
       </div>

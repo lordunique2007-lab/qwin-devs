@@ -11,6 +11,7 @@ type CommunitySummary = {
   description: string;
   category: string;
   memberCount: number;
+  isBoosted?: boolean;
   owner: { username: string; displayName: string; isVerified: boolean };
 };
 
@@ -63,7 +64,11 @@ export default function CommunitiesPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {communities.map((c) => (
-          <Link key={c.slug} href={`/communities/${c.slug}`} className="card block p-4 hover:border-qwin-primary/50">
+          <Link
+            key={c.slug}
+            href={`/communities/${c.slug}`}
+            className={`card block p-4 hover:border-qwin-primary/50 ${c.isBoosted ? "border-qwin-gold/50 shadow-goldglow" : ""}`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="font-display font-semibold">
@@ -71,7 +76,10 @@ export default function CommunitiesPage() {
                 </h3>
                 <p className="line-clamp-2 text-sm text-qwin-muted">{c.description}</p>
               </div>
-              <span className="badge shrink-0 bg-qwin-surface2 text-qwin-muted">{c.category}</span>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                {c.isBoosted && <span className="badge bg-qwin-gold/20 text-qwin-gold">🚀</span>}
+                <span className="badge bg-qwin-surface2 text-qwin-muted">{c.category}</span>
+              </div>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-qwin-border pt-3 text-xs text-qwin-muted">
               <span>{c.memberCount} members</span>

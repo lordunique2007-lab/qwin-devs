@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
+import { uploadFile } from "@/lib/upload-client";
 
 const CATEGORIES = [
   "Artificial Intelligence",
@@ -35,6 +36,8 @@ export default function NewProjectPage() {
     version: "1.0.0",
     license: "MIT"
   });
+  const [file, setFile] = useState<File | null>(null);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -48,11 +51,27 @@ export default function NewProjectPage() {
     setSubmitting(true);
     setError(null);
 
+    let fileFields: { fileUrl?: string; fileName?: string; fileSize?: number } = {};
+    if (file) {
+      try {
+        setUploadPct(0);
+        const uploaded = await uploadFile(file, "project", setUploadPct);
+        fileFields = { fileUrl: uploaded.url, fileName: uploaded.fileName, fileSize: uploaded.fileSize };
+      } catch (err) {
+        setSubmitting(false);
+        setUploadPct(null);
+        setError("File upload failed. You can still publish without a file and add it later.");
+        return;
+      }
+      setUploadPct(null);
+    }
+
     const res = await fetch("/api/projects", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...form,
+        ...fileFields,
         tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean)
       })
     });
@@ -140,10 +159,26 @@ export default function NewProjectPage() {
             onChange={(e) => setForm({ ...form, license: e.target.value })}
           />
 
+          <div>
+            <label className="mb-1 block text-xs text-qwin-muted">
+              Project file — ZIP, APK, installer, or source archive (optional, up to 200MB)
+            </label>
+            <input
+              type="file"
+              className="input file:mr-3 file:rounded-lg file:border-0 file:bg-qwin-surface2 file:px-3 file:py-1.5 file:text-qwin-text"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            {uploadPct !== null && (
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-qwin-surface2">
+                <div className="h-full bg-qwin-primary transition-all" style={{ width: `${uploadPct}%` }} />
+              </div>
+            )}
+          </div>
+
           {error && <p className="text-sm text-red-400">{error}</p>}
 
           <button type="submit" disabled={submitting} className="btn-primary w-full">
-            {submitting ? "Publishing…" : "Publish project"}
+            {uploadPct !== null ? `Uploading… ${uploadPct}%` : submitting ? "Publishing…" : "Publish project"}
           </button>
         </form>
       </div>

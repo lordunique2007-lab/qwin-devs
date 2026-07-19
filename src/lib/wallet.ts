@@ -111,6 +111,54 @@ export async function creditQC(params: {
   });
 }
 
+/**
+ * Debits a wallet with no receiving user — used for platform purchases
+ * (Premium subscriptions, project/bot/community boosts) where the QC is
+ * spent into the platform rather than sent to another person. Uses the
+ * same conditional-decrement pattern as transferQC so it can never push
+ * a balance negative under concurrent requests.
+ */
+export async function debitQC(params: {
+  userId: string;
+  amount: number;
+  type: TxType;
+  description?: string;
+}) {
+  const { userId, amount, type, description } = params;
+
+  if (!Number.isInteger(amount) || amount <= 0) {
+    throw new WalletError("Amount must be a positive whole number of QC.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const wallet = await tx.wallet.findUnique({ where: { userId } });
+    if (!wallet) throw new WalletError("Wallet not found.");
+
+    const debited = await tx.wallet.updateMany({
+      where: { id: wallet.id, balance: { gte: amount } },
+      data: {
+        balance: { decrement: amount },
+        lifetimeOut: { increment: amount }
+      }
+    });
+
+    if (debited.count === 0) {
+      throw new WalletError("Insufficient Qwin Currency balance.");
+    }
+
+    return tx.transaction.create({
+      data: {
+        senderId: wallet.id,
+        receiverId: wallet.id, // Platform purchases record the spender as both ends — there's no counterparty wallet.
+        amount,
+        type,
+        status: "COMPLETED",
+        description: description ?? ""
+      }
+    });
+  });
+}
+
 export async function getWalletWithHistory(userId: string) {
   const wallet = await prisma.wallet.findUnique({
     where: { userId },

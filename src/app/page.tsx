@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Composer from "@/components/Composer";
 import PostCard, { FeedPost } from "@/components/PostCard";
+import StoriesBar from "@/components/StoriesBar";
 import Link from "next/link";
 
 export default function HomePage() {
@@ -34,6 +35,8 @@ export default function HomePage() {
           + Publish project
         </Link>
       </div>
+
+      <StoriesBar />
 
       <Composer onPosted={(post) => setPosts((prev) => [post, ...prev])} />
 

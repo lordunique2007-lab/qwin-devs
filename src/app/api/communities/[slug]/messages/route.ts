@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireMembership, CommunityError } from "@/lib/community";
 import { communityMessageSchema } from "@/lib/community-validation";
+import { triggerEvent, CHANNELS, EVENTS } from "@/lib/pusher-server";
 
 export async function GET(req: Request, { params }: { params: { slug: string } }) {
   const session = await getServerSession(authOptions);
@@ -51,7 +52,7 @@ export async function POST(req: Request, { params }: { params: { slug: string } 
   const body = await req.json();
   const parsed = communityMessageSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Message cannot be empty." }, { status: 400 });
+    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid message." }, { status: 400 });
   }
 
   const community = await prisma.community.findUnique({ where: { slug: params.slug } });
@@ -70,9 +71,18 @@ export async function POST(req: Request, { params }: { params: { slug: string } 
   }
 
   const message = await prisma.communityMessage.create({
-    data: { communityId: community.id, senderId: session.user.id, content: parsed.data.content },
+    data: {
+      communityId: community.id,
+      senderId: session.user.id,
+      content: parsed.data.content,
+      type: parsed.data.type,
+      mediaUrl: parsed.data.mediaUrl,
+      mediaDurationSec: parsed.data.mediaDurationSec
+    },
     include: { sender: { select: { username: true, displayName: true } } }
   });
+
+  await triggerEvent(CHANNELS.community(community.id), EVENTS.NEW_MESSAGE, message);
 
   return NextResponse.json({ message }, { status: 201 });
 }

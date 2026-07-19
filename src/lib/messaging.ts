@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { triggerEvent, CHANNELS, EVENTS } from "@/lib/pusher-server";
+import { deliverWebhook } from "@/lib/bot-webhook";
 
 export class MessagingError extends Error {}
 
@@ -60,7 +62,12 @@ export async function getOrCreateConversation(senderId: string, receiverUsername
   return conversation;
 }
 
-export async function sendMessage(conversationId: string, senderId: string, content: string) {
+export async function sendMessage(
+  conversationId: string,
+  senderId: string,
+  content: string,
+  options?: { type?: "TEXT" | "STICKER" | "VOICE" | "IMAGE" | "VIDEO"; mediaUrl?: string; mediaDurationSec?: number }
+) {
   const participant = await prisma.conversationParticipant.findUnique({
     where: { conversationId_userId: { conversationId, userId: senderId } }
   });
@@ -82,7 +89,14 @@ export async function sendMessage(conversationId: string, senderId: string, cont
 
   const [message] = await prisma.$transaction([
     prisma.message.create({
-      data: { conversationId, senderId, content },
+      data: {
+        conversationId,
+        senderId,
+        content,
+        type: options?.type ?? "TEXT",
+        mediaUrl: options?.mediaUrl,
+        mediaDurationSec: options?.mediaDurationSec
+      },
       include: { sender: { select: { username: true, displayName: true, avatarUrl: true } } }
     }),
     prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }),
@@ -91,6 +105,35 @@ export async function sendMessage(conversationId: string, senderId: string, cont
       data: { lastReadAt: new Date() }
     })
   ]);
+
+  await triggerEvent(CHANNELS.conversation(conversationId), EVENTS.NEW_MESSAGE, message);
+
+  // If the recipient's account owns any active, webhook-enabled bots, forward
+  // this DM to those webhooks — this is what lets a bot "hear" and reply to
+  // a message sent to its owner's account, exactly like messaging a bot on
+  // Telegram. The external server (any language) decides how to respond and
+  // calls back POST /api/bots/{username}/send with this same conversationId.
+  if (other) {
+    const recipientBots = await prisma.bot.findMany({
+      where: { ownerId: other.userId, status: "ACTIVE", webhookEnabled: true, webhookUrl: { not: null }, webhookSecret: { not: null } }
+    });
+    for (const bot of recipientBots) {
+      await deliverWebhook({
+        url: bot.webhookUrl!,
+        secret: bot.webhookSecret!,
+        event: "message",
+        payload: {
+          botUsername: bot.username,
+          conversationId,
+          messageId: message.id,
+          content,
+          type: options?.type ?? "TEXT",
+          mediaUrl: options?.mediaUrl,
+          sender: { username: message.sender.username, displayName: message.sender.displayName }
+        }
+      });
+    }
+  }
 
   return message;
 }

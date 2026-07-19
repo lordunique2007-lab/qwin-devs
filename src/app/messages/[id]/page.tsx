@@ -5,10 +5,18 @@ import { useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import StickerPicker from "@/components/StickerPicker";
+import MessageBubble from "@/components/MessageBubble";
+import { usePusherChannel, isRealtimeEnabled } from "@/hooks/usePusherChannel";
+import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
+import { uploadFile } from "@/lib/upload-client";
 
 type Message = {
   id: string;
   content: string;
+  type: "TEXT" | "STICKER" | "VOICE" | "IMAGE" | "VIDEO";
+  mediaUrl?: string | null;
+  mediaDurationSec?: number | null;
   createdAt: string;
   senderId: string;
   sender: { username: string; displayName: string };
@@ -21,7 +29,7 @@ type ConversationMeta = {
   otherUser: { username: string; displayName: string; isVerified: boolean } | null;
 };
 
-const POLL_MS = 3000;
+const FALLBACK_POLL_MS = 15000; // Slow safety-net poll in case Pusher isn't configured or drops.
 
 export default function ChatThreadPage() {
   const params = useParams<{ id: string }>();
@@ -34,6 +42,7 @@ export default function ChatThreadPage() {
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const lastFetchRef = useRef<string | null>(null);
+  const voice = useVoiceRecorder();
 
   async function poll(initial = false) {
     const url = initial || !lastFetchRef.current
@@ -51,7 +60,7 @@ export default function ChatThreadPage() {
     if (initial) {
       setMessages(data.messages);
     } else if (data.messages.length > 0) {
-      setMessages((prev) => [...prev, ...data.messages]);
+      setMessages((prev) => mergeMessages(prev, data.messages));
     }
 
     if (data.messages.length > 0) {
@@ -63,9 +72,23 @@ export default function ChatThreadPage() {
     setLoading(false);
   }
 
+  function mergeMessages(prev: Message[], incoming: Message[]) {
+    const ids = new Set(prev.map((m) => m.id));
+    const fresh = incoming.filter((m) => !ids.has(m.id));
+    return fresh.length ? [...prev, ...fresh] : prev;
+  }
+
+  // Real-time: instant delivery when Pusher is configured.
+  usePusherChannel<Message>(conversation?.id ?? null, "new-message", (incoming) => {
+    setMessages((prev) => mergeMessages(prev, [incoming]));
+    lastFetchRef.current = incoming.createdAt;
+  });
+
   useEffect(() => {
     poll(true);
-    const interval = setInterval(() => poll(false), POLL_MS);
+    // Fallback poll only matters when real-time isn't configured, but it's
+    // harmless (and a good safety net) to keep it running either way.
+    const interval = setInterval(() => poll(false), FALLBACK_POLL_MS);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.id]);
@@ -74,15 +97,13 @@ export default function ChatThreadPage() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  async function handleSend(e: React.FormEvent) {
-    e.preventDefault();
-    if (!draft.trim()) return;
+  async function sendPayload(payload: { content: string; type: "TEXT" | "STICKER" | "VOICE" | "IMAGE" | "VIDEO"; mediaUrl?: string; mediaDurationSec?: number }) {
     setSending(true);
     setError(null);
     const res = await fetch(`/api/conversations/${params.id}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: draft })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     setSending(false);
@@ -90,9 +111,55 @@ export default function ChatThreadPage() {
       setError(data.error ?? "Could not send message.");
       return;
     }
-    setMessages((prev) => [...prev, data.message]);
+    setMessages((prev) => mergeMessages(prev, [data.message]));
     lastFetchRef.current = data.message.createdAt;
+  }
+
+  async function handleSend(e: React.FormEvent) {
+    e.preventDefault();
+    if (!draft.trim()) return;
+    const content = draft;
     setDraft("");
+    await sendPayload({ content, type: "TEXT" });
+  }
+
+  async function handleSticker(sticker: string) {
+    await sendPayload({ content: sticker, type: "STICKER" });
+  }
+
+  async function handleVoiceStop() {
+    const result = await voice.stop();
+    if (!result) return;
+    try {
+      const file = new File([result.blob], `voice-${Date.now()}.webm`, { type: "audio/webm" });
+      const uploaded = await uploadFile(file, "voice");
+      await sendPayload({
+        content: "🎤 Voice message",
+        type: "VOICE",
+        mediaUrl: uploaded.url,
+        mediaDurationSec: result.durationSec
+      });
+    } catch {
+      setError("Voice upload failed. Make sure file uploads are configured (BLOB_READ_WRITE_TOKEN).");
+    }
+  }
+
+  async function handleMediaAttach(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const isVideo = file.type.startsWith("video");
+      const uploaded = await uploadFile(file, "chat");
+      await sendPayload({
+        content: isVideo ? "🎬 Video" : "🖼 Photo",
+        type: isVideo ? "VIDEO" : "IMAGE",
+        mediaUrl: uploaded.url
+      });
+    } catch {
+      setError("Media upload failed. Make sure file uploads are configured (BLOB_READ_WRITE_TOKEN).");
+    } finally {
+      e.target.value = "";
+    }
   }
 
   async function respond(action: "accept" | "decline") {
@@ -117,7 +184,7 @@ export default function ChatThreadPage() {
   return (
     <div className="mx-auto flex h-[75vh] max-w-2xl flex-col">
       <div className="card mb-3 flex items-center gap-3 p-3">
-        <Link href="/messages" className="text-qwin-muted">
+        <Link href="/messages" className="text-qwin-muted" aria-label="Back to messages">
           ←
         </Link>
         <div className="flex h-9 w-9 items-center justify-center rounded-full bg-qwin-surface2 font-medium">
@@ -127,6 +194,11 @@ export default function ChatThreadPage() {
           {conversation.otherUser?.displayName}{" "}
           {conversation.otherUser?.isVerified && <VerifiedBadge size={14} />}
         </Link>
+        {!isRealtimeEnabled() && (
+          <span className="ml-auto text-xs text-qwin-muted" title="Add Pusher env vars for instant delivery">
+            ⏱ syncing
+          </span>
+        )}
       </div>
 
       <div className="card flex-1 space-y-2 overflow-y-auto p-4">
@@ -139,7 +211,7 @@ export default function ChatThreadPage() {
                   mine ? "bg-qwin-primary text-white" : "bg-qwin-surface2 text-qwin-text"
                 }`}
               >
-                {m.content}
+                <MessageBubble message={m} mine={mine} />
               </div>
             </div>
           );
@@ -167,7 +239,33 @@ export default function ChatThreadPage() {
             value={draft}
             disabled={isBlockedFromSending}
             onChange={(e) => setDraft(e.target.value)}
+            aria-label="Message"
           />
+          <StickerPicker onPick={handleSticker} />
+          <label className="btn-secondary shrink-0 cursor-pointer px-3" aria-label="Attach photo or video">
+            📎
+            <input type="file" accept="image/*,video/*" className="hidden" onChange={handleMediaAttach} disabled={isBlockedFromSending} />
+          </label>
+          {voice.recording ? (
+            <button
+              type="button"
+              onClick={handleVoiceStop}
+              className="btn-primary shrink-0 animate-pulse px-3"
+              aria-label="Stop recording and send"
+            >
+              ⏹ {voice.seconds}s
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => voice.start().catch((e) => setError(e.message))}
+              disabled={isBlockedFromSending}
+              className="btn-secondary shrink-0 px-3"
+              aria-label="Record a voice message"
+            >
+              🎤
+            </button>
+          )}
           <button type="submit" disabled={sending || isBlockedFromSending} className="btn-primary shrink-0">
             Send
           </button>

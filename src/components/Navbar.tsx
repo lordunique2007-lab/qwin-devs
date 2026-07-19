@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useSession, signOut } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 import VerifiedBadge from "./VerifiedBadge";
+import { useLocale } from "./LocaleProvider";
+import { LOCALES, LOCALE_LABELS } from "@/lib/i18n";
 
 type SearchResults = {
   users: { username: string; displayName: string; isVerified: boolean }[];
@@ -14,6 +16,7 @@ type SearchResults = {
 
 export default function Navbar() {
   const { data: session, status } = useSession();
+  const { locale, setLocale, t } = useLocale();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [open, setOpen] = useState(false);
@@ -134,6 +137,12 @@ export default function Navbar() {
           <Link href="/bots" className="btn-secondary hidden sm:inline-flex text-sm">
             Bots
           </Link>
+          <Link href="/premium" className="btn-secondary hidden sm:inline-flex text-sm text-qwin-gold">
+            ✨ Premium
+          </Link>
+          <Link href="/team" className="btn-secondary hidden sm:inline-flex text-sm">
+            Meet the Devs
+          </Link>
 
           {status === "authenticated" ? (
             <>
@@ -158,6 +167,9 @@ export default function Navbar() {
               </Link>
               <Link href={`/profile/${session.user.username}`} className="btn-secondary text-sm">
                 {session.user.name ?? session.user.username}
+              </Link>
+              <Link href="/settings" className="btn-secondary text-sm">
+                ⚙️
               </Link>
               <button onClick={() => signOut({ callbackUrl: "/" })} className="btn-secondary text-sm">
                 Sign out

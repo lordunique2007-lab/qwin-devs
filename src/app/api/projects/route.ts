@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { projectSchema } from "@/lib/validation";
 import { uniqueProjectSlug } from "@/lib/slug";
+import { getActiveBoostedIds, sortBoostedFirst } from "@/lib/boosts";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -47,7 +48,13 @@ export async function GET(req: Request) {
     return { ...rest, avgRating: Math.round(avg * 10) / 10, ratingCount: ratings.length };
   });
 
-  return NextResponse.json({ projects: shaped });
+  const boostedIds = await getActiveBoostedIds("PROJECT", shaped.map((p) => p.id));
+  const withBoostFlag = shaped.map((p) => ({ ...p, isBoosted: boostedIds.has(p.id) }));
+  // Boosted-first only makes sense for "newest" (the default discovery view) —
+  // explicit sorts like "most downloaded" should stay a pure ranking.
+  const ordered = sort === "downloads" ? withBoostFlag : sortBoostedFirst(withBoostFlag, (p) => p.id, boostedIds);
+
+  return NextResponse.json({ projects: ordered });
 }
 
 export async function POST(req: Request) {
@@ -77,6 +84,9 @@ export async function POST(req: Request) {
       websiteUrl: data.websiteUrl || null,
       version: data.version,
       license: data.license,
+      fileUrl: data.fileUrl || null,
+      fileName: data.fileName || null,
+      fileSize: data.fileSize || null,
       developerId: session.user.id
     }
   });

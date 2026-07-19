@@ -42,6 +42,8 @@ enum TxType {
   REFERRAL_BONUS
   ADMIN_ADJUSTMENT
   REFUND
+  PREMIUM_PURCHASE
+  BOOST_PURCHASE
 }
 
 enum TxStatus {
@@ -125,9 +127,36 @@ enum NotificationType {
   SYSTEM
 }
 
+enum MessageType {
+  TEXT
+  STICKER
+  VOICE
+  IMAGE
+  VIDEO
+}
+
+enum PremiumTier {
+  NONE
+  PREMIUM
+  PREMIUM_PLUS
+}
+
+enum BoostTargetType {
+  PROJECT
+  BOT
+  COMMUNITY
+}
+
+enum CommandMode {
+  STATIC
+  SCRIPT
+}
+
 model User {
   id            String   @id @default(cuid())
+  numericId     Int      @unique @default(autoincrement())
   username      String   @unique
+  usernameHidden Boolean @default(false)
   displayName   String
   email         String   @unique
   passwordHash  String
@@ -139,6 +168,8 @@ model User {
   status        AccountStatus @default(ACTIVE)
   banReason     String?
   bannedUntil   DateTime?
+  premiumTier   PremiumTier @default(NONE)
+  premiumUntil  DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -165,6 +196,9 @@ model User {
 
   reportsFiled       Report[] @relation("reporter")
   notifications      Notification[]
+  stories            Story[]
+  storyViews         StoryView[]
+  boosts             Boost[]
 
   @@index([username])
   @@index([email])
@@ -282,6 +316,7 @@ model Post {
   authorId   String
   content    String
   imageUrl   String?
+  mediaType  String?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
 
@@ -349,6 +384,9 @@ model Message {
   conversationId     String
   senderId           String
   content            String
+  type               MessageType @default(TEXT)
+  mediaUrl           String?
+  mediaDurationSec   Int?
   createdAt          DateTime  @default(now())
   editedAt           DateTime?
   deletedForEveryone Boolean   @default(false)
@@ -372,6 +410,7 @@ model Community {
   bannerUrl    String?
   inviteCode   String               @unique @default(cuid())
   memberCount  Int                  @default(1)
+  mandatory    Boolean              @default(false)
   createdAt    DateTime             @default(now())
   updatedAt    DateTime             @updatedAt
 
@@ -408,6 +447,9 @@ model CommunityMessage {
   communityId  String
   senderId     String
   content      String
+  type         MessageType @default(TEXT)
+  mediaUrl     String?
+  mediaDurationSec Int?
   createdAt    DateTime @default(now())
 
   community    Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
@@ -421,6 +463,8 @@ model CommunityPost {
   communityId  String
   authorId     String
   content      String
+  mediaUrl     String?
+  mediaType    String?
   createdAt    DateTime @default(now())
   pinned       Boolean  @default(false)
 
@@ -444,6 +488,9 @@ model Bot {
   tokenPreview  String
   welcomeMessage String       @default("👋 Hi! Type /help to see what I can do.")
   commandsExecuted Int        @default(0)
+  webhookUrl    String?
+  webhookSecret String?
+  webhookEnabled Boolean      @default(false)
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -460,7 +507,9 @@ model BotCommand {
   botId       String
   trigger     String
   description String   @default("")
+  mode        CommandMode @default(STATIC)
   response    String
+  handlerCode String?
   usageCount  Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -519,6 +568,25 @@ model AuditLog {
   @@index([createdAt])
 }
 
+model TeamSettings {
+  id        String   @id @default("singleton")
+  pageTitle String   @default("Meet the Team")
+  subtitle  String   @default("")
+  updatedAt DateTime @updatedAt
+}
+
+model TeamMember {
+  id             String   @id @default(cuid())
+  rankLabel      String
+  name           String
+  order          Int      @default(0)
+  linkedUsername String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([rankLabel, order])
+}
+
 model Notification {
   id        String            @id @default(cuid())
   userId    String
@@ -532,4 +600,48 @@ model Notification {
 
   @@index([userId, read])
   @@index([userId, createdAt])
+}
+
+model Story {
+  id         String   @id @default(cuid())
+  authorId   String
+  mediaUrl   String
+  mediaType  String   @default("image")
+  caption    String   @default("")
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+
+  author     User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  views      StoryView[]
+
+  @@index([authorId])
+  @@index([expiresAt])
+}
+
+model StoryView {
+  id        String   @id @default(cuid())
+  storyId   String
+  viewerId  String
+  viewedAt  DateTime @default(now())
+
+  story     Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewer    User  @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, viewerId])
+  @@index([storyId])
+}
+
+model Boost {
+  id         String          @id @default(cuid())
+  userId     String
+  targetType BoostTargetType
+  targetId   String
+  qcSpent    Int
+  startsAt   DateTime        @default(now())
+  expiresAt  DateTime
+
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([targetType, targetId])
+  @@index([expiresAt])
 }

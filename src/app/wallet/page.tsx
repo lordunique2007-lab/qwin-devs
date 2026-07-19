@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 
 type Tx = {
   id: string;
-  direction: "in" | "out";
+  direction: "in" | "out" | "purchase";
   amount: number;
   type: string;
   description: string;
@@ -112,14 +112,15 @@ export default function WalletPage() {
             <div key={tx.id} className="flex items-center justify-between py-3 text-sm">
               <div>
                 <p className="font-medium">
-                  {tx.direction === "in" ? "Received from" : "Sent to"} @{tx.counterparty}
+                  {tx.direction === "in" ? "Received from" : tx.direction === "purchase" ? "Spent on" : "Sent to"}{" "}
+                  {tx.direction === "purchase" ? tx.description || tx.type : `@${tx.counterparty}`}
                 </p>
                 <p className="text-xs text-qwin-muted">
                   {tx.type} · {new Date(tx.createdAt).toLocaleString()}
                 </p>
                 {tx.description && <p className="text-xs text-qwin-muted">&ldquo;{tx.description}&rdquo;</p>}
               </div>
-              <span className={tx.direction === "in" ? "text-qwin-accent" : "text-red-400"}>
+              <span className={tx.direction === "in" ? "text-qwin-accent" : tx.direction === "purchase" ? "text-qwin-gold" : "text-red-400"}>
                 {tx.direction === "in" ? "+" : "-"}
                 {tx.amount} QC
               </span>

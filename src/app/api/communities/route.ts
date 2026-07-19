@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { uniqueCommunitySlug } from "@/lib/slug";
 import { createCommunitySchema } from "@/lib/community-validation";
+import { getActiveBoostedIds, sortBoostedFirst } from "@/lib/boosts";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -28,7 +29,11 @@ export async function GET(req: Request) {
     include: { owner: { select: { username: true, displayName: true, isVerified: true } } }
   });
 
-  return NextResponse.json({ communities });
+  const boostedIds = await getActiveBoostedIds("COMMUNITY", communities.map((c) => c.id));
+  const withFlag = communities.map((c) => ({ ...c, isBoosted: boostedIds.has(c.id) }));
+  const ordered = sortBoostedFirst(withFlag, (c) => c.id, boostedIds);
+
+  return NextResponse.json({ communities: ordered });
 }
 
 export async function POST(req: Request) {

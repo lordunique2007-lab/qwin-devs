@@ -16,23 +16,39 @@ type Chat = {
   updatedAt: string;
 };
 
+type MyCommunity = {
+  slug: string;
+  name: string;
+  type: "GROUP" | "CHANNEL";
+  mandatory: boolean;
+  memberCount: number;
+};
+
 export default function MessagesPage() {
   const { status } = useSession();
   const router = useRouter();
   const [chats, setChats] = useState<Chat[]>([]);
+  const [communities, setCommunities] = useState<MyCommunity[]>([]);
   const [loading, setLoading] = useState(true);
   const [newUsername, setNewUsername] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
-    const res = await fetch("/api/conversations");
-    if (res.status === 401) {
+    const [chatsRes, communitiesRes] = await Promise.all([
+      fetch("/api/conversations"),
+      fetch("/api/communities/mine")
+    ]);
+    if (chatsRes.status === 401) {
       router.push("/login");
       return;
     }
-    const data = await res.json();
-    setChats(data.chats);
+    const chatsData = await chatsRes.json();
+    setChats(chatsData.chats);
+    if (communitiesRes.ok) {
+      const communitiesData = await communitiesRes.json();
+      setCommunities(communitiesData.communities);
+    }
     setLoading(false);
   }
 
@@ -62,6 +78,8 @@ export default function MessagesPage() {
 
   const accepted = chats.filter((c) => c.status === "ACCEPTED" || !c.isRequest);
   const requests = chats.filter((c) => c.isRequest && c.status === "PENDING");
+  const official = communities.filter((c) => c.mandatory);
+  const otherCommunities = communities.filter((c) => !c.mandatory);
 
   if (loading) return <div className="card h-64 animate-pulse" />;
 
@@ -91,10 +109,26 @@ export default function MessagesPage() {
         </div>
       )}
 
+      {official.length > 0 && (
+        <div className="card p-4">
+          <h2 className="mb-2 font-display text-sm font-semibold text-qwin-muted">📌 Official</h2>
+          <div className="divide-y divide-qwin-border">
+            {official.map((c) => (
+              <CommunityRow key={c.slug} community={c} />
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="card p-4">
         <h2 className="mb-2 font-display text-sm font-semibold text-qwin-muted">Chats</h2>
-        {accepted.length === 0 && <p className="py-6 text-center text-sm text-qwin-muted">No conversations yet.</p>}
+        {accepted.length === 0 && otherCommunities.length === 0 && (
+          <p className="py-6 text-center text-sm text-qwin-muted">No conversations yet.</p>
+        )}
         <div className="divide-y divide-qwin-border">
+          {otherCommunities.map((c) => (
+            <CommunityRow key={c.slug} community={c} />
+          ))}
           {accepted.map((c) => (
             <ChatRow key={c.conversationId} chat={c} />
           ))}
@@ -119,6 +153,23 @@ function ChatRow({ chat }: { chat: Chat }) {
         </p>
       </div>
       {chat.unread && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-qwin-primary" />}
+    </Link>
+  );
+}
+
+function CommunityRow({ community }: { community: MyCommunity }) {
+  return (
+    <Link href={`/communities/${community.slug}`} className="flex items-center gap-3 py-3">
+      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-qwin-surface2 text-lg">
+        {community.type === "CHANNEL" ? "📢" : "👥"}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{community.name}</p>
+        <p className="truncate text-sm text-qwin-muted">
+          {community.mandatory ? "Official channel · " : ""}
+          {community.memberCount} members
+        </p>
+      </div>
     </Link>
   );
 }

@@ -28,7 +28,7 @@ export async function POST(req: Request, { params }: { params: { slug: string } 
   const body = await req.json();
   const parsed = communityPostSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Post cannot be empty." }, { status: 400 });
+    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Post cannot be empty." }, { status: 400 });
   }
 
   const community = await prisma.community.findUnique({ where: { slug: params.slug } });
@@ -42,7 +42,13 @@ export async function POST(req: Request, { params }: { params: { slug: string } 
   }
 
   const post = await prisma.communityPost.create({
-    data: { communityId: community.id, authorId: session.user.id, content: parsed.data.content },
+    data: {
+      communityId: community.id,
+      authorId: session.user.id,
+      content: parsed.data.content,
+      mediaUrl: parsed.data.mediaUrl,
+      mediaType: parsed.data.mediaType
+    },
     include: { author: { select: { username: true, displayName: true, isVerified: true } } }
   });
 

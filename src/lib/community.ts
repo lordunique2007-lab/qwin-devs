@@ -65,8 +65,54 @@ export async function leaveCommunity(communityId: string, userId: string) {
   if (member.role === "OWNER") {
     throw new CommunityError("Transfer ownership before leaving, or delete the community instead.");
   }
+
+  const community = await prisma.community.findUnique({ where: { id: communityId } });
+  if (community?.mandatory) {
+    throw new CommunityError("This is an official channel — every account is automatically a member and it can't be left.");
+  }
+
   await prisma.$transaction([
     prisma.communityMember.delete({ where: { id: member.id } }),
     prisma.community.update({ where: { id: communityId }, data: { memberCount: { decrement: 1 } } })
   ]);
+}
+
+/** Auto-joins a newly-registered user to every existing official (mandatory) channel. */
+export async function autoJoinMandatoryCommunities(userId: string) {
+  const mandatoryCommunities = await prisma.community.findMany({
+    where: { mandatory: true, status: "ACTIVE" },
+    select: { id: true }
+  });
+
+  for (const c of mandatoryCommunities) {
+    const existing = await prisma.communityMember.findUnique({
+      where: { communityId_userId: { communityId: c.id, userId } }
+    });
+    if (existing) continue;
+    await prisma.$transaction([
+      prisma.communityMember.create({ data: { communityId: c.id, userId, role: "MEMBER" } }),
+      prisma.community.update({ where: { id: c.id }, data: { memberCount: { increment: 1 } } })
+    ]);
+  }
+}
+
+/** Retroactively enrolls every existing account when a channel becomes official. */
+export async function enrollAllUsersInCommunity(communityId: string) {
+  const allUsers = await prisma.user.findMany({ select: { id: true } });
+  let added = 0;
+
+  for (const u of allUsers) {
+    const existing = await prisma.communityMember.findUnique({
+      where: { communityId_userId: { communityId, userId: u.id } }
+    });
+    if (existing) continue;
+    await prisma.communityMember.create({ data: { communityId, userId: u.id, role: "MEMBER" } });
+    added++;
+  }
+
+  if (added > 0) {
+    await prisma.community.update({ where: { id: communityId }, data: { memberCount: { increment: added } } });
+  }
+
+  return added;
 }

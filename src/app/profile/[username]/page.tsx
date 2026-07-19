@@ -7,9 +7,12 @@ import PostCard, { FeedPost } from "@/components/PostCard";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
 type Profile = {
-  username: string;
+  numericId: string;
+  username: string | null;
   displayName: string;
   bio: string;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
   role: string;
   isVerified: boolean;
   createdAt: string;
@@ -88,17 +91,31 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto grid max-w-3xl gap-4">
+      {profile.bannerUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={profile.bannerUrl} alt="" className="h-32 w-full rounded-2xl object-cover sm:h-48" />
+      )}
       <div className="card p-6">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-qwin-surface2 text-2xl font-bold">
-              {profile.displayName.charAt(0).toUpperCase()}
+            <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-qwin-surface2 text-2xl font-bold">
+              {profile.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                profile.displayName.charAt(0).toUpperCase()
+              )}
             </div>
             <div>
               <h1 className="flex items-center gap-1.5 font-display text-xl font-bold">
                 {profile.displayName} {profile.isVerified && <VerifiedBadge size={18} />}
               </h1>
-              <p className="text-sm text-qwin-muted">@{profile.username}</p>
+              <p className="text-sm text-qwin-muted">
+                {profile.username ? `@${profile.username}` : `ID ${profile.numericId}`}
+              </p>
+              {profile.username && (
+                <p className="text-xs text-qwin-muted/70">ID {profile.numericId}</p>
+              )}
               <span className="badge mt-1 bg-qwin-primary/20 text-qwin-primary2">
                 {ROLE_LABEL[profile.role] ?? profile.role}
               </span>

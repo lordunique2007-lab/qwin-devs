@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { registerSchema } from "@/lib/validation";
+import { autoJoinMandatoryCommunities } from "@/lib/community";
 
 const SIGNUP_BONUS_QC = 100;
 
@@ -46,6 +47,13 @@ export async function POST(req: Request) {
       }
     },
     select: { id: true, username: true, displayName: true, email: true }
+  });
+
+  // Every new account is automatically enrolled in the platform's official
+  // channels (set by the Super Admin) — no opt-in needed, matching how a
+  // platform-owned announcement channel works.
+  await autoJoinMandatoryCommunities(user.id).catch((err) => {
+    console.error("Failed to auto-join mandatory communities:", err);
   });
 
   return NextResponse.json({ user }, { status: 201 });

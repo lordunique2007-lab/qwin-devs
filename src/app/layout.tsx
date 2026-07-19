@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 import Providers from "./providers";
 import Navbar from "@/components/Navbar";
+import { LocaleProvider } from "@/components/LocaleProvider";
+import BannedGate from "@/components/BannedGate";
 
 export const metadata: Metadata = {
   title: "Qwin Devs — Where Developers Build. Share. Connect. Grow.",
@@ -13,9 +15,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-lg focus:bg-qwin-primary focus:px-4 focus:py-2 focus:text-white"
+        >
+          Skip to main content
+        </a>
         <Providers>
-          <Navbar />
-          <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+          <LocaleProvider>
+            <BannedGate>
+              <Navbar />
+              <main id="main-content" className="mx-auto max-w-6xl px-4 py-6">
+                {children}
+              </main>
+            </BannedGate>
+          </LocaleProvider>
         </Providers>
       </body>
     </html>

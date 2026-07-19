@@ -11,6 +11,7 @@ type BotSummary = {
   category: string;
   isVerified: boolean;
   commandsExecuted: number;
+  isBoosted?: boolean;
   owner: { username: string; displayName: string; isVerified: boolean };
 };
 
@@ -50,7 +51,11 @@ export default function BotsPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {bots.map((b) => (
-          <Link key={b.username} href={`/bots/${b.username}`} className="card block p-4 hover:border-qwin-primary/50">
+          <Link
+            key={b.username}
+            href={`/bots/${b.username}`}
+            className={`card block p-4 hover:border-qwin-primary/50 ${b.isBoosted ? "border-qwin-gold/50 shadow-goldglow" : ""}`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="flex items-center gap-1.5 font-display font-semibold">
@@ -58,7 +63,10 @@ export default function BotsPage() {
                 </h3>
                 <p className="line-clamp-2 text-sm text-qwin-muted">{b.description}</p>
               </div>
-              <span className="badge shrink-0 bg-qwin-surface2 text-qwin-muted">{b.category}</span>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                {b.isBoosted && <span className="badge bg-qwin-gold/20 text-qwin-gold">🚀</span>}
+                <span className="badge bg-qwin-surface2 text-qwin-muted">{b.category}</span>
+              </div>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-qwin-border pt-3 text-xs text-qwin-muted">
               <span>@{b.username}</span>

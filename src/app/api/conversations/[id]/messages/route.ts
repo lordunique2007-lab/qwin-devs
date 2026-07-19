@@ -61,7 +61,12 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   });
 }
 
-const sendSchema = z.object({ content: z.string().min(1).max(4000) });
+const sendSchema = z.object({
+  content: z.string().min(0).max(4000),
+  type: z.enum(["TEXT", "STICKER", "VOICE", "IMAGE", "VIDEO"]).optional().default("TEXT"),
+  mediaUrl: z.string().url().optional(),
+  mediaDurationSec: z.number().int().positive().max(600).optional()
+}).refine((d) => d.type !== "TEXT" || d.content.length > 0, { message: "Message cannot be empty." });
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -72,11 +77,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const body = await req.json();
   const parsed = sendSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Message cannot be empty." }, { status: 400 });
+    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid message." }, { status: 400 });
   }
 
   try {
-    const message = await sendMessage(params.id, session.user.id, parsed.data.content);
+    const message = await sendMessage(params.id, session.user.id, parsed.data.content, {
+      type: parsed.data.type,
+      mediaUrl: parsed.data.mediaUrl,
+      mediaDurationSec: parsed.data.mediaDurationSec
+    });
     return NextResponse.json({ message }, { status: 201 });
   } catch (err) {
     if (err instanceof MessagingError) {

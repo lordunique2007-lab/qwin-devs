@@ -24,9 +24,13 @@ export const createCommandSchema = z.object({
     .max(32)
     .regex(/^\/[a-zA-Z0-9_-]+$/, "Commands must start with / and contain only letters, numbers, - and _"),
   description: z.string().max(200).optional().default(""),
-  response: z.string().min(1).max(4000)
+  mode: z.enum(["STATIC", "SCRIPT"]).optional().default("STATIC"),
+  response: z.string().max(4000).optional().default(""),
+  handlerCode: z.string().max(8000).optional()
+}).refine((d) => d.mode === "STATIC" ? d.response.length > 0 : !!d.handlerCode && d.handlerCode.length > 0, {
+  message: "Static commands need response text; script commands need code."
 });
 
 export const invokeSchema = z.object({
-  trigger: z.string().min(1).max(32)
+  trigger: z.string().min(1).max(500)
 });

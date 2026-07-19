@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getActiveBoostedIds } from "@/lib/boosts";
 
 export async function GET(_req: Request, { params }: { params: { slug: string } }) {
+  const session = await getServerSession(authOptions);
+
   const project = await prisma.project.update({
     where: { slug: params.slug },
     data: { viewCount: { increment: 1 } },
@@ -25,7 +30,17 @@ export async function GET(_req: Request, { params }: { params: { slug: string } 
       ? project.ratings.reduce((sum, r) => sum + r.stars, 0) / project.ratings.length
       : 0;
 
+  const isOwner = session?.user?.id === project.developerId;
+  const boostedIds = await getActiveBoostedIds("PROJECT", [project.id]);
+
   return NextResponse.json({
-    project: { ...project, avgRating: Math.round(avg * 10) / 10, ratingCount: project.ratings.length }
+    project: {
+      ...project,
+      id: isOwner ? project.id : undefined,
+      avgRating: Math.round(avg * 10) / 10,
+      ratingCount: project.ratings.length,
+      isBoosted: boostedIds.has(project.id),
+      isOwner
+    }
   });
 }

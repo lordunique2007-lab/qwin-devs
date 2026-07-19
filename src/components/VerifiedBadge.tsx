@@ -72,6 +72,14 @@ export default function VerifiedBadge({ size = 16, title = "Verified" }: { size?
             filter: drop-shadow(0 0 4px rgba(59, 158, 255, 0.75));
           }
         }
+        @media (prefers-reduced-motion: reduce) {
+          .verified-badge-wrap,
+          .verified-badge-check,
+          .verified-badge-star {
+            animation: none !important;
+            stroke-dashoffset: 0;
+          }
+        }
       `}</style>
     </span>
   );

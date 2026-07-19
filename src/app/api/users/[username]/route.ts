@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { formatNumericId } from "@/lib/user-id";
 
 export async function GET(_req: Request, { params }: { params: { username: string } }) {
   const session = await getServerSession(authOptions);
@@ -10,7 +11,9 @@ export async function GET(_req: Request, { params }: { params: { username: strin
     where: { username: params.username.toLowerCase() },
     select: {
       id: true,
+      numericId: true,
       username: true,
+      usernameHidden: true,
       displayName: true,
       bio: true,
       avatarUrl: true,
@@ -67,9 +70,16 @@ export async function GET(_req: Request, { params }: { params: { username: strin
 
   const posts = user.posts.map((p) => ({ ...p, likeCount: p.likes.length, likes: undefined }));
 
+  const isSelf = session?.user?.id === user.id;
+
   return NextResponse.json({
     profile: {
-      username: user.username,
+      numericId: formatNumericId(user.numericId),
+      // The username can be hidden by its owner — the numeric ID above is
+      // always resolvable and is what the profile URL still uses internally,
+      // but the public-facing @handle is withheld from other viewers.
+      username: user.usernameHidden && !isSelf ? null : user.username,
+      usernameHidden: user.usernameHidden,
       displayName: user.displayName,
       bio: user.bio,
       avatarUrl: user.avatarUrl,
@@ -82,7 +92,7 @@ export async function GET(_req: Request, { params }: { params: { username: strin
       projectCount: user._count.projects,
       postCount: user._count.posts,
       isFollowing,
-      isSelf: session?.user?.id === user.id
+      isSelf
     },
     projects,
     posts

@@ -12,6 +12,7 @@ export type ProjectSummary = {
   ratingCount: number;
   version: string;
   status: string;
+  isBoosted?: boolean;
   developer: { username: string; displayName: string; isVerified: boolean };
 };
 
@@ -19,14 +20,19 @@ export default function ProjectCard({ project }: { project: ProjectSummary }) {
   return (
     <Link
       href={`/projects/${project.slug}`}
-      className="card block p-4 transition-transform hover:-translate-y-0.5 hover:border-qwin-primary/50"
+      className={`card block p-4 transition-transform hover:-translate-y-0.5 hover:border-qwin-primary/50 ${
+        project.isBoosted ? "border-qwin-gold/50 shadow-goldglow" : ""
+      }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="font-display font-semibold">{project.name}</h3>
           <p className="text-sm text-qwin-muted line-clamp-2">{project.tagline}</p>
         </div>
-        <span className="badge shrink-0 bg-qwin-surface2 text-qwin-muted">{project.category}</span>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {project.isBoosted && <span className="badge bg-qwin-gold/20 text-qwin-gold">🚀 Boosted</span>}
+          <span className="badge bg-qwin-surface2 text-qwin-muted">{project.category}</span>
+        </div>
       </div>
 
       <div className="mt-4 flex items-center gap-4 text-xs text-qwin-muted">

@@ -46,7 +46,8 @@ export async function POST(req: Request) {
     data: {
       authorId: session.user.id,
       content: parsed.data.content,
-      imageUrl: parsed.data.imageUrl || null
+      imageUrl: parsed.data.imageUrl || null,
+      mediaType: parsed.data.mediaType || null
     },
     include: {
       author: { select: { username: true, displayName: true, avatarUrl: true, isVerified: true, role: true } }

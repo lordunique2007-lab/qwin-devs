@@ -4,6 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import StickerPicker from "@/components/StickerPicker";
+import MessageBubble from "@/components/MessageBubble";
+import { usePusherChannel, isRealtimeEnabled } from "@/hooks/usePusherChannel";
+import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
+import { uploadFile } from "@/lib/upload-client";
+import BoostButton from "@/components/BoostButton";
 
 type CommunityDetail = {
   id: string;
@@ -15,6 +21,8 @@ type CommunityDetail = {
   visibility: "PUBLIC" | "PRIVATE";
   memberCount: number;
   inviteCode?: string;
+  isBoosted?: boolean;
+  mandatory?: boolean;
   owner: { username: string; displayName: string; isVerified: boolean };
 };
 
@@ -95,6 +103,7 @@ export default function CommunityDetailPage() {
           <div>
             <h1 className="font-display text-xl font-bold">
               {community.type === "CHANNEL" ? "📢" : "👥"} {community.name}
+              {community.mandatory && <span className="badge ml-2 bg-qwin-gold/20 text-qwin-gold align-middle">📌 Official</span>}
             </h1>
             <p className="mt-1 text-sm text-qwin-muted">{community.description}</p>
             <div className="mt-2 flex items-center gap-3 text-xs text-qwin-muted">
@@ -105,19 +114,30 @@ export default function CommunityDetailPage() {
                 owner @{community.owner.username} {community.owner.isVerified && <VerifiedBadge size={11} />}
               </span>
             </div>
+            {community.mandatory && (
+              <p className="mt-1 text-xs text-qwin-muted">
+                Every Qwin Devs account is automatically a member of this channel and it can&apos;t be left.
+              </p>
+            )}
           </div>
 
-          {isMember ? (
-            myRole !== "OWNER" && (
-              <button onClick={leave} className="btn-secondary shrink-0 text-sm">
-                Leave
+          <div className="flex shrink-0 items-start gap-2">
+            {myRole === "OWNER" && (
+              <BoostButton targetType="COMMUNITY" targetId={community.id} isBoosted={!!community.isBoosted} onBoosted={loadCommunity} />
+            )}
+            {isMember ? (
+              myRole !== "OWNER" &&
+              !community.mandatory && (
+                <button onClick={leave} className="btn-secondary text-sm">
+                  Leave
+                </button>
+              )
+            ) : (
+              <button onClick={join} disabled={joining} className="btn-primary text-sm">
+                {joining ? "…" : "Join"}
               </button>
-            )
-          ) : (
-            <button onClick={join} disabled={joining} className="btn-primary shrink-0 text-sm">
-              {joining ? "…" : "Join"}
-            </button>
-          )}
+            )}
+          </div>
         </div>
         {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
 
@@ -138,7 +158,7 @@ export default function CommunityDetailPage() {
       </div>
 
       {tab === "feed" && isMember && community.type === "GROUP" && (
-        <GroupChat slug={community.slug} currentUserId={session?.user?.id} />
+        <GroupChat slug={community.slug} communityId={community.id} currentUserId={session?.user?.id} />
       )}
       {tab === "feed" && community.type === "CHANNEL" && (
         <ChannelPosts slug={community.slug} canPost={!!myRole && CAN_MANAGE.has(myRole) && myRole !== "MODERATOR"} />
@@ -202,11 +222,19 @@ function MemberMenu({ onAction }: { onAction: (action: string) => void }) {
   );
 }
 
-function GroupChat({ slug, currentUserId }: { slug: string; currentUserId?: string }) {
+function GroupChat({ slug, communityId, currentUserId }: { slug: string; communityId: string; currentUserId?: string }) {
   const [messages, setMessages] = useState<any[]>([]);
   const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const lastRef = useRef<string | null>(null);
+  const voice = useVoiceRecorder();
+
+  function mergeMessages(prev: any[], incoming: any[]) {
+    const ids = new Set(prev.map((m) => m.id));
+    const fresh = incoming.filter((m: any) => !ids.has(m.id));
+    return fresh.length ? [...prev, ...fresh] : prev;
+  }
 
   async function poll(initial = false) {
     const url = initial || !lastRef.current
@@ -216,14 +244,19 @@ function GroupChat({ slug, currentUserId }: { slug: string; currentUserId?: stri
     if (!res.ok) return;
     const data = await res.json();
     if (initial) setMessages(data.messages);
-    else if (data.messages.length) setMessages((prev) => [...prev, ...data.messages]);
+    else if (data.messages.length) setMessages((prev) => mergeMessages(prev, data.messages));
     if (data.messages.length) lastRef.current = data.messages[data.messages.length - 1].createdAt;
     else if (initial) lastRef.current = new Date(0).toISOString();
   }
 
+  usePusherChannel<any>(communityId, "new-message", (incoming) => {
+    setMessages((prev) => mergeMessages(prev, [incoming]));
+    lastRef.current = incoming.createdAt;
+  });
+
   useEffect(() => {
     poll(true);
-    const i = setInterval(() => poll(false), 3000);
+    const i = setInterval(() => poll(false), 15000); // fallback safety net
     return () => clearInterval(i);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
@@ -232,24 +265,72 @@ function GroupChat({ slug, currentUserId }: { slug: string; currentUserId?: stri
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
-    if (!draft.trim()) return;
+  async function sendPayload(payload: { content: string; type: string; mediaUrl?: string; mediaDurationSec?: number }) {
+    setError(null);
     const res = await fetch(`/api/communities/${slug}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: draft })
+      body: JSON.stringify(payload)
     });
+    const data = await res.json();
     if (res.ok) {
-      const data = await res.json();
-      setMessages((prev) => [...prev, data.message]);
+      setMessages((prev) => mergeMessages(prev, [data.message]));
       lastRef.current = data.message.createdAt;
-      setDraft("");
+    } else {
+      setError(data.error ?? "Could not send message.");
+    }
+  }
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    if (!draft.trim()) return;
+    const content = draft;
+    setDraft("");
+    await sendPayload({ content, type: "TEXT" });
+  }
+
+  async function handleSticker(sticker: string) {
+    await sendPayload({ content: sticker, type: "STICKER" });
+  }
+
+  async function handleVoiceStop() {
+    const result = await voice.stop();
+    if (!result) return;
+    try {
+      const file = new File([result.blob], `voice-${Date.now()}.webm`, { type: "audio/webm" });
+      const uploaded = await uploadFile(file, "voice");
+      await sendPayload({
+        content: "🎤 Voice message",
+        type: "VOICE",
+        mediaUrl: uploaded.url,
+        mediaDurationSec: result.durationSec
+      });
+    } catch {
+      setError("Voice upload failed. Make sure file uploads are configured (BLOB_READ_WRITE_TOKEN).");
+    }
+  }
+
+  async function handleMediaAttach(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const isVideo = file.type.startsWith("video");
+      const uploaded = await uploadFile(file, "chat");
+      await sendPayload({
+        content: isVideo ? "🎬 Video" : "🖼 Photo",
+        type: isVideo ? "VIDEO" : "IMAGE",
+        mediaUrl: uploaded.url
+      });
+    } catch {
+      setError("Media upload failed. Make sure file uploads are configured (BLOB_READ_WRITE_TOKEN).");
+    } finally {
+      e.target.value = "";
     }
   }
 
   return (
     <div className="flex h-[55vh] flex-col">
+      {!isRealtimeEnabled() && <p className="mb-1 text-right text-xs text-qwin-muted">⏱ syncing</p>}
       <div className="card flex-1 space-y-2 overflow-y-auto p-4">
         {messages.map((m) => {
           const mine = m.senderId === currentUserId;
@@ -257,7 +338,7 @@ function GroupChat({ slug, currentUserId }: { slug: string; currentUserId?: stri
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${mine ? "bg-qwin-primary text-white" : "bg-qwin-surface2"}`}>
                 {!mine && <p className="text-xs text-qwin-muted">{m.sender.displayName}</p>}
-                {m.content}
+                <MessageBubble message={m} mine={mine} />
               </div>
             </div>
           );
@@ -265,11 +346,26 @@ function GroupChat({ slug, currentUserId }: { slug: string; currentUserId?: stri
         <div ref={bottomRef} />
       </div>
       <form onSubmit={send} className="mt-3 flex gap-2">
-        <input className="input" placeholder="Message the group…" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <input className="input" placeholder="Message the group…" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Message" />
+        <StickerPicker onPick={handleSticker} />
+        <label className="btn-secondary shrink-0 cursor-pointer px-3" aria-label="Attach photo or video">
+          📎
+          <input type="file" accept="image/*,video/*" className="hidden" onChange={handleMediaAttach} />
+        </label>
+        {voice.recording ? (
+          <button type="button" onClick={handleVoiceStop} className="btn-primary shrink-0 animate-pulse px-3" aria-label="Stop recording and send">
+            ⏹ {voice.seconds}s
+          </button>
+        ) : (
+          <button type="button" onClick={() => voice.start().catch((e) => setError(e.message))} className="btn-secondary shrink-0 px-3" aria-label="Record a voice message">
+            🎤
+          </button>
+        )}
         <button type="submit" className="btn-primary shrink-0">
           Send
         </button>
       </form>
+      {error && <p className="mt-1 text-sm text-red-400">{error}</p>}
     </div>
   );
 }
@@ -277,7 +373,10 @@ function GroupChat({ slug, currentUserId }: { slug: string; currentUserId?: stri
 function ChannelPosts({ slug, canPost }: { slug: string; canPost: boolean }) {
   const [posts, setPosts] = useState<any[]>([]);
   const [draft, setDraft] = useState("");
+  const [pendingMedia, setPendingMedia] = useState<{ url: string; type: "image" | "video" } | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   async function load() {
     const res = await fetch(`/api/communities/${slug}/posts`);
@@ -291,16 +390,34 @@ function ChannelPosts({ slug, canPost }: { slug: string; canPost: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
 
+  async function handleMediaSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const isVideo = file.type.startsWith("video");
+      const uploaded = await uploadFile(file, "chat");
+      setPendingMedia({ url: uploaded.url, type: isVideo ? "video" : "image" });
+    } catch {
+      setError("Media upload failed. Make sure file uploads are configured (BLOB_READ_WRITE_TOKEN).");
+    } finally {
+      setUploading(false);
+      e.target.value = "";
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!draft.trim()) return;
+    if (!draft.trim() && !pendingMedia) return;
     const res = await fetch(`/api/communities/${slug}/posts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: draft })
+      body: JSON.stringify({ content: draft, mediaUrl: pendingMedia?.url, mediaType: pendingMedia?.type })
     });
     if (res.ok) {
       setDraft("");
+      setPendingMedia(null);
       load();
     }
   }
@@ -312,9 +429,29 @@ function ChannelPosts({ slug, canPost }: { slug: string; canPost: boolean }) {
       {canPost && (
         <form onSubmit={submit} className="card p-4">
           <textarea className="input resize-none" rows={3} placeholder="Broadcast to subscribers…" value={draft} onChange={(e) => setDraft(e.target.value)} />
-          <button type="submit" className="btn-primary mt-2 text-sm">
-            Post
-          </button>
+          {pendingMedia && (
+            <div className="mt-2 flex items-center gap-2">
+              {pendingMedia.type === "image" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={pendingMedia.url} alt="" className="h-16 w-16 rounded-lg object-cover" />
+              ) : (
+                <video src={pendingMedia.url} className="h-16 w-16 rounded-lg object-cover" />
+              )}
+              <button type="button" onClick={() => setPendingMedia(null)} className="text-xs text-red-400">
+                Remove
+              </button>
+            </div>
+          )}
+          <div className="mt-2 flex items-center gap-2">
+            <label className="btn-secondary cursor-pointer px-3 text-sm">
+              {uploading ? "Uploading…" : "📎 Attach media"}
+              <input type="file" accept="image/*,video/*" className="hidden" onChange={handleMediaSelect} disabled={uploading} />
+            </label>
+            <button type="submit" className="btn-primary text-sm">
+              Post
+            </button>
+          </div>
+          {error && <p className="mt-1 text-xs text-red-400">{error}</p>}
         </form>
       )}
       {posts.length === 0 && <div className="card p-8 text-center text-qwin-muted">No posts yet.</div>}
@@ -323,7 +460,14 @@ function ChannelPosts({ slug, canPost }: { slug: string; canPost: boolean }) {
           <p className="flex items-center gap-1.5 text-sm font-medium">
             {p.author.displayName} {p.author.isVerified && <VerifiedBadge size={12} />}
           </p>
-          <p className="mt-1 whitespace-pre-wrap text-sm">{p.content}</p>
+          {p.content && <p className="mt-1 whitespace-pre-wrap text-sm">{p.content}</p>}
+          {p.mediaUrl && p.mediaType === "image" && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={p.mediaUrl} alt="" className="mt-2 max-h-96 w-full rounded-lg object-cover" />
+          )}
+          {p.mediaUrl && p.mediaType === "video" && (
+            <video src={p.mediaUrl} controls className="mt-2 max-h-96 w-full rounded-lg" />
+          )}
         </div>
       ))}
     </div>

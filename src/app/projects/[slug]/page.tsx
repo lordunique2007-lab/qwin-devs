@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import BoostButton from "@/components/BoostButton";
 
 type ProjectDetail = {
   id: string;
@@ -23,6 +24,8 @@ type ProjectDetail = {
   viewCount: number;
   avgRating: number;
   ratingCount: number;
+  isBoosted?: boolean;
+  isOwner?: boolean;
   developer: { username: string; displayName: string; isVerified: boolean; bio: string };
   ratings: Array<{
     id: string;
@@ -80,10 +83,15 @@ export default function ProjectDetailPage() {
     }
     setDownloadBusy(true);
     const res = await fetch(`/api/projects/${params.slug}/download`, { method: "POST" });
+    const data = await res.json();
     setDownloadBusy(false);
     if (res.ok && project) {
       setProject({ ...project, downloadCount: project.downloadCount + 1 });
-      setMessage("Download recorded.");
+      if (data.fileUrl) {
+        window.open(data.fileUrl, "_blank");
+      } else {
+        setMessage("This project doesn't have a file attached yet — check the repository link instead.");
+      }
     }
   }
 

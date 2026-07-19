@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createCommandSchema } from "@/lib/bot-validation";
+import { validateScriptSyntax, ScriptError } from "@/lib/bot-script";
 
 async function requireOwnedBot(username: string, userId: string) {
   const bot = await prisma.bot.findUnique({ where: { username: username.toLowerCase() } });
@@ -26,6 +27,17 @@ export async function POST(req: Request, { params }: { params: { username: strin
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
   }
 
+  if (parsed.data.mode === "SCRIPT" && parsed.data.handlerCode) {
+    try {
+      validateScriptSyntax(parsed.data.handlerCode);
+    } catch (err) {
+      if (err instanceof ScriptError) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+      throw err;
+    }
+  }
+
   const existing = await prisma.botCommand.findUnique({
     where: { botId_trigger: { botId: result.bot.id, trigger: parsed.data.trigger } }
   });
@@ -38,7 +50,9 @@ export async function POST(req: Request, { params }: { params: { username: strin
       botId: result.bot.id,
       trigger: parsed.data.trigger,
       description: parsed.data.description,
-      response: parsed.data.response
+      mode: parsed.data.mode,
+      response: parsed.data.response,
+      handlerCode: parsed.data.handlerCode
     }
   });
 

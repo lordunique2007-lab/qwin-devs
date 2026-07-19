@@ -10,6 +10,35 @@
   ::selection {
     @apply bg-qwin-primary/40;
   }
+
+  /* Respect the OS-level "reduce motion" accessibility preference — every
+     animation and transition in the app (verified badge glow, page
+     transitions, hover states) collapses to instant when this is set. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* Visible keyboard focus ring everywhere — never rely on color alone. */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid theme("colors.qwin.primary2");
+    outline-offset: 2px;
+  }
+
+  [dir="rtl"] .flip-rtl {
+    transform: scaleX(-1);
+  }
 }
 
 @layer components {

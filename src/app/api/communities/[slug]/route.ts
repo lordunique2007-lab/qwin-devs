@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getActiveBoostedIds } from "@/lib/boosts";
 
 export async function GET(_req: Request, { params }: { params: { slug: string } }) {
   const session = await getServerSession(authOptions);
@@ -30,6 +31,8 @@ export async function GET(_req: Request, { params }: { params: { slug: string } 
     return NextResponse.json({ error: "This community is private." }, { status: 403 });
   }
 
+  const boostedIds = await getActiveBoostedIds("COMMUNITY", [community.id]);
+
   return NextResponse.json({
     community: {
       id: community.id,
@@ -42,6 +45,8 @@ export async function GET(_req: Request, { params }: { params: { slug: string } 
       status: community.status,
       memberCount: community.memberCount,
       inviteCode: myMembership && myMembership.role !== "MEMBER" ? community.inviteCode : undefined,
+      isBoosted: boostedIds.has(community.id),
+      mandatory: community.mandatory,
       owner: community.owner,
       createdAt: community.createdAt
     },

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { createBotSchema } from "@/lib/bot-validation";
 import { generateBotToken, hashBotToken, tokenPreview } from "@/lib/bot-token";
 import { botLimitForRole } from "@/lib/bot-limits";
+import { getActiveBoostedIds, sortBoostedFirst } from "@/lib/boosts";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -36,6 +37,7 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     take: 50,
     select: {
+      id: true,
       username: true,
       name: true,
       description: true,
@@ -48,7 +50,11 @@ export async function GET(req: Request) {
     }
   });
 
-  return NextResponse.json({ bots });
+  const boostedIds = await getActiveBoostedIds("BOT", bots.map((b) => b.id));
+  const withFlag = bots.map((b) => ({ ...b, isBoosted: boostedIds.has(b.id) }));
+  const ordered = mine === "true" ? withFlag : sortBoostedFirst(withFlag, (b) => b.id, boostedIds);
+
+  return NextResponse.json({ bots: ordered });
 }
 
 export async function POST(req: Request) {
